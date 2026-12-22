@@ -1,33 +1,33 @@
-# 从录音到一次可解释的比较
+# From recordings to an interpretable comparison
 
-先写下要回答的问题。例如「保持声学权重不动，多训练两轮语义模型，能否改善问句收尾？」这决定了要保存哪些权重、留哪些句子、听什么。可执行命令见[首页](../README.md)。
+Write down the question first. For example: "Holding the acoustic weights fixed, does training the semantic model two more epochs improve question endings?" That determines which checkpoints to save, which sentences to reserve and what to listen for. Runnable commands are in the [README](../README.md).
 
-## 1 · 先划定数据用途
+## 1. Separate data by purpose first
 
-把同一段长录音的切片、重录及同文异读放在一组。先按组封存最终测试集，另设参考池，剩下的才交给清洗程序。所有路径和转写都留在仓库外。每段只含一位说话人，逐句核对字音、停顿和结尾，剔除背景人声、混响突变和截断。
+Group slices, re-recordings and alternate readings of the same long recording. Seal the final test set by group first, create a separate reference pool, and only give the rest to the cleaning script. Keep all paths and transcripts outside the repository. Each clip must contain one speaker; check pronunciation, pauses and endings sentence by sentence and remove background voices, sudden reverb changes and truncation.
 
-清洗程序用来源、标点、字数和时长做分层留出。它会尽量覆盖各类，但同一来源仍可能跨集合。它能识别归一化后相同的文字和处理后完全相同的 PCM，无法保证识别变速副本或部分重叠。用原录音时间区间再查一次交集。用于选参数的留出集视作开发集，最终测试集只在方案锁定后打开。
+The cleaning script stratifies holdout by source, punctuation, character count and duration. It tries to cover every stratum, but the same source can still appear across splits. It can detect normalized-duplicate text and identical processed PCM, but cannot guarantee detection of speed-shifted copies or partial overlap. Run another intersection check on the original recording time ranges. Treat the holdout used for tuning as a development set; open the final test set only after the plan is frozen.
 
-## 2 · 检查被丢弃的内容
+## 2. Inspect what gets dropped
 
-先加 `--dry-run` 看拒绝原因分布。脚本将多声道取均值，按 20 ms 帧裁首尾，保留约 100 ms 余量。默认保留 1.5–12 秒、每秒 0.8–7.5 个汉字、至少两个汉字的片段。原峰值达到 0.995 或 RMS 大于 0.01 的帧占比不足 30% 会被剔除。低电平和两声道反相都可能造成误判。
+Run `--dry-run` first to see the rejection-reason distribution. The script averages multi-channel audio, trims 20 ms frames at both ends, and keeps about 100 ms margin. Defaults keep clips of 1.5–12 s, 0.8–7.5 Chinese characters/s, at least two characters. Clips with peak >= 0.995 or fewer than 30% of frames above RMS 0.01 are rejected. Low level and anti-phase stereo can cause false rejections.
 
-合格片段转为 32 kHz 单声道 PCM16，目标 −16 LUFS，受约 −1 dBTP 峰值上限约束，安静片段可能达不到目标。抽听轻声、爆破音、句末气声。正式输出后按报告中的序号回查原清单（从 1 开始），统计各类保留率。保留报告和两份清单的私有快照。
+Accepted clips become 32 kHz mono PCM16, targeting -16 LUFS with a roughly -1 dBTP peak ceiling; quiet clips may not reach the target. Spot-check soft passages, plosives and end-of-sentence breath. After the final output, trace the reporting indices (1-based) back to the original manifest and count retention by category. Keep the report and private snapshots of both lists.
 
-## 3 · 逐阶段验收
+## 3. Accept each stage separately
 
-|阶段|实际工作|继续前检查|
-|---|---|---|
-|prep|文字与 BERT → HuBERT 与重采样 → 说话人向量 → 离散语义|四个特征目录逐条存在，文字表与语义表键集合等于训练清单|
-|s2|训练声学生成与判别网络|断点步数配对，导出的生成权重非空|
-|s1|训练文本到语义的 GPT|检查加载器实际纳入条数、优化器更新次数、每轮可用导出|
-|推理|显式配对 S1 与 S2|独占本地服务，先测短句，确认返回能解码且读完|
+| Stage | Actual work | Check before continuing |
+| --- | --- | --- |
+| prep | text + BERT -> HuBERT + resample -> speaker embedding -> discrete semantics | all four feature directories exist for every item; key sets of text/semantic tables equal the training list |
+| s2 | train acoustic generator and discriminator | checkpoint step pairs match; exported generator weights are non-empty |
+| s1 | train text-to-semantic GPT | check loader's actual item count, optimizer update count, usable checkpoint per epoch |
+| inference | explicitly pair S1 and S2 | exclusive local service; test a short sentence first; verify the response decodes and is complete |
 
-`all` 按前三行顺序执行。中断后可独立重跑对应阶段。续训时用原实验目录和相同 batch，加 `--s1-resume` 或 `--s2-resume`，轮数填目标总轮数。只在确认恢复步数正确后继续。换数据、底座、上游版本或 batch 时开新目录。数据指纹只覆盖训练清单与对应音频。
+`all` runs the first three stages in order. After interruption, rerun individual stages. For resume, keep the original experiment directory and batch size, add `--s1-resume` or `--s2-resume`, and set epochs to the target total. Continue only after verifying restored steps. Start a new directory when data, base model, upstream version or batch size changes. The data fingerprint covers only the training list and its audio.
 
-## 4 · 设计比较
+## 4. Design comparisons
 
-1. 先用底座和一对微调权重合成相同开发句，固定参考、切分、间隔、速度和种子。每个条件都记下失败数。
-2. 固定 S2，逐个显式加入 S1 各轮。再固定入选 S1 比较 S2。保留共同的对照组，避免两个因素一起变。
-3. 固定权重，逐条轮换参考。比较同一采样预设下的结果，再在同一参考内比较预设。每次请求用一条参考，多条参考在这里用于分组试验。
-4. 对候选方案换种子复测，按[评测规范](03_evaluation.md)盲听。记录上游版本、环境、模型文件摘要、清单版本、请求参数与失败样本，全部保存在私有工作区。
+1. Synthesize the same dev sentences with the base model and a fine-tuned pair; fix reference, segmentation, interval, speed and seed. Record failure count for every condition.
+2. Fix S2 and add each S1 epoch explicitly. Then fix the chosen S1 and compare S2 epochs. Keep a common control so two factors do not change together.
+3. Fix weights and rotate one reference at a time. Compare under one sampling preset, then compare presets under the same reference. Use one reference per request; multiple references are for grouped experiments here.
+4. Re-test candidates with new seeds and run blind listening per [evaluation](03_evaluation.md). Record upstream version, environment, model-file digests, list versions, request parameters and failed samples in the private workspace.

@@ -1,24 +1,26 @@
-# 本地发布检查
+# Release hygiene check
 
-本次快照共 18 个文件，覆盖隐藏文件、配置、脚本注释、文档、示例和本报告。只检查这个独立目录，发布范围限于下表对应的文本文件。
+The published snapshot contains source scripts, configuration examples, documentation, three aggregate charts under `assets/`, the license/notice and ignore rules. Only files in this standalone repository are part of the release.
 
-|检查项|结果|
-|---|---:|
-|非白名单文件、二进制、音视频、模型权重或字节码|0 个|
-|符号链接、私有数据目录、训练产物、日志、原始配置|0 个|
-|指定敏感词和已知说话人名称|0 处|
-|来源转写全文或连续八字符片段|0 处|
-|来源语音标识|0 处|
-|个人路径、指定私有目录名、常见私钥头与令牌模式|0 处|
+| Check | Result |
+| --- | ---: |
+| Unexpected binary, audio/video, model weights or bytecode | 0 |
+| Symlinks, private data directories, training artifacts, logs, raw configs | 0 |
+| Specified sensitive names or speaker identifiers | 0 |
+| Full source transcripts or any continuous 8-character window | 0 |
+| Source voice/audio IDs | 0 |
+| Personal paths, private directory names, key/token patterns | 0 |
 
-## 怎么查的
+## How it was checked
 
-- 递归列出所有目录与文件，核对 6 个 Python 脚本、1 个 Bash 脚本、8 个 Markdown 文件、1 个 YAML、许可文件及忽略规则。要求普通文件可严格解码为 UTF-8、无空字节，并核对各文件用途。脚本中有上游所需的通用模型文件名和断点目录格式，实际文件不在包中。
-- 在仓库外从本地语料清单、参考配置和实验结果中提取比对集合。对文件名与正文做大小写不敏感匹配，并对转写做 Unicode NFKC 归一化、去标点和空白，检查完整短句及长句的连续八字符窗口。语音标识按数字边界比对。另查指定禁词、个人目录、盘符路径及常见密钥格式。扫描器和原始比对集合不随包发布。
-- 只保留聚合实验结果。示例句重新编写，配置只给占位路径。自动匹配的范围是已有来源与已知模式，不能覆盖未知别名、改写或所有凭据形态。新增内容后须重新检查，忽略规则不会阻止压缩工具打包私有文件。
+- Every directory and file was listed and classified. Python compilation, CLI help and Bash syntax were checked; example YAML/JSON parse cleanly. Model filenames required by upstream are generic and the actual model files are not included.
+- Comparisons against local manifests, reference configs and experiment results were run outside this repository, with case folding, Unicode NFKC normalization and punctuation/whitespace removal. The scanner and raw comparison sets are not shipped.
+- Only aggregate diagnostic numbers are retained. All example sentences are invented; config files contain placeholder paths only. Automatic matching covers known sources and patterns, not every possible paraphrase or novel credential form. Re-run checks whenever content changes.
 
-## 工程验证
+## Figures
 
-Python 编译、全部 Python 入口帮助、Bash 语法、示例 YAML 和 JSON 解析均通过。用临时模拟目录及模板检查了训练命令预览。用合成纯音替代本地服务响应，完成两句、两参考、两预设的八次测量，200 Hz 基频识别误差小于 1 Hz，同音时长误差为零。临时输入和输出均在包外。
+The three PNG charts under `assets/` were generated from aggregate experiment summaries (duration error, silence ratio, training curves, energy dynamics, pause/trim comparisons). They contain no audio, waveform excerpts, speaker names, character names or transcripts.
 
-未运行真实语料清洗、GPU 训练、真实服务启动、热切权重或人工盲听。上游版本兼容性和真实声音效果仍需在授权环境中验证。
+## Limitations
+
+Real corpus cleaning with third-party audio, GPU training, live service weight switching and human blind listening were not re-run inside this sanitized copy. Upstream version compatibility and voice quality must be verified in an authorized environment.

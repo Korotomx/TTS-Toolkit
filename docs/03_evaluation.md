@@ -1,40 +1,44 @@
-# 把客观测量和盲听放在一起
+# Combine objective measurements with blind listening
 
-先确认每条合成和原录读的是同一句。漏字、重复、空文件、长停顿都要登记。将解码成功但内容错误的样本标为听感失败，脚本的 `ok` 只表示完成合成和测量。
+First confirm every synthesis and original recording represent the same sentence. Log dropped words, repetitions, empty files and long pauses. Mark samples that decoded successfully but say the wrong content as listening failures; the script's `ok` only means synthesis and measurement completed.
 
-## 如何读表
+## How to read the tables
 
-`metrics.json` 的 `truth` 按清单排序。每组 `rows` 的 `item` 从 1 开始。组名依次编码模型标签、参考序号、采样预设。`summary` 对有有效配对的指标给出样本数 n、平均偏差 bias（合成减原录）和平均绝对误差 MAE。不同组缺失项不同时，在共同成功的句子上另算一次，并列出各自失败率。
+`metrics.json` keeps `truth` in manifest order. Each group's `rows` are 1-based. Group names encode model label, reference index and sampling preset. For metrics with valid pairs, `summary` gives count n, mean bias (synthetic minus original) and mean absolute error (MAE). When groups miss different items, recompute on the common successful sentences and list each failure rate.
 
-|问题|读哪些量|怎样避免误判|
-|---|---|---|
-|语速慢还是空白多|总时长、活跃时长、首尾静音秒数、句内静音比|总时长增加而活跃时长稳定，先查切分和补零。活跃时长变短时核对漏字|
-|停顿多不多|25 ms 窗、10 ms 步长。帧 RMS 的 dBFS 值不超过 max(−45, P95−26) 计相对静音，另算 −38 dBFS 绝对静音|两者方向相反时查增益与底噪。0.30 到 0.25 是下降 5 个百分点|
-|音高偏移还是旋律变平|YIN 估计每句 F0 中位数，另看 P95−P5 半音跨度|中位数相同也可能问句尾部方向相反。对齐末尾几个音节听辨|
-|重音有无层次|取活跃帧 dB 的 P95−P10 和 P90−P10|相同增益下对照，检查压缩、削波及呼吸声。动态范围大也可能是噪声|
-|声音偏亮吗|最多均匀抽 200 个活跃帧，加 Hann 窗，按幅度谱加权频率并取帧间中位数|固定采样率、麦克风和句子。齿音多、带宽变化都能抬高质心|
+| Question | Metrics to read | How to avoid misreading |
+| --- | --- | --- |
+| Slower speech or more silence | total duration, active duration, leading/trailing silence seconds, internal silence ratio | If total duration grows while active duration stays flat, inspect segmentation and zero-padding. If active duration shrinks, check for dropped words |
+| Many pauses | 25 ms window, 10 ms hop. Frame RMS <= max(-45, P95-26) dBFS counts as relative silence; also compute absolute -38 dBFS silence | If the two point in opposite directions, check gain and noise floor. 0.30 to 0.25 is a 5 percentage-point drop |
+| Pitch offset or flatter melody | per-sentence median F0 via YIN; also P95-P5 semitone range | Same median can still hide opposite question-ending contours. Align and listen to the final syllables |
+| Stress/dynamic layering | active-frame dB P95-P10 and P90-P10 | Compare at matched gain; check compression, clipping and breathing. Large range can also be noise |
+| Bright vs muffled | up to 200 evenly sampled active frames, Hann window, amplitude-weighted frequency, median across frames | Fix sample rate, microphone and text. Sibilance and bandwidth change centroid too |
 
-F0 使用 30 ms 窗、10 ms 步长，默认 100–550 Hz，阈值 0.15。少于 5 个有效帧返回空值。低声区要先检查搜索范围，笑声、耳语和气声容易失跟踪。检查 `voiced_ratio` 后再解释结果。脚本汇总的中位 F0 误差单位为 Hz。若要跨音区比较，逐句算 12 × log₂(合成中位频率 / 原录中位频率)，再取绝对值平均，缺失值不补零。
+F0 uses a 30 ms window, 10 ms hop, default 100–550 Hz, threshold 0.15. Fewer than 5 valid frames returns empty. For low voices check the search range first; laughter, whispers and breath easily lose tracking. Inspect `voiced_ratio` before interpreting results. Script reports median-F0 error in Hz. To compare across pitch ranges, compute `12 * log2(synthetic_median / original_median)` per sentence and average absolute values without filling missing values with zero.
 
-## 两个容易看错的结果
+## Two results that are easy to misread
 
-一次十句比较固定中性参考、种子 42、cut5 和 0.3 秒间隔。前两行取自归档，后两行另跑，未做盲听。表中百分比误差为逐句绝对时长差除以对应原时长再平均，需从逐句数据另算。
+One 10-sentence comparison fixed a neutral reference, seed 42, `cut5` and a 0.3 s interval. The first two rows came from an archive; the last two were run separately; no blind listening was done. Percentage error is mean per-sentence absolute duration difference divided by original duration and must be recomputed from per-sentence data.
 
-|条件|时长 MAE（秒）|时长 MAPE|平均相对静音比|
-|---|---:|---:|---:|
-|底座|2.33|53.1%|46.1%|
-|微调 S1 第 6 轮|1.49|32.8%|42.4%|
-|微调 S1 第 8 轮|1.51|33.5%|41.7%|
-|另一推理架构|1.21|38.9%|35.5%|
-|原录|—|—|26.3%|
+| Condition | Duration MAE (s) | Duration MAPE | Mean relative silence ratio |
+| --- | ---: | ---: | ---: |
+| Base model | 2.33 | 53.1% | 46.1% |
+| Fine-tuned S1 epoch 6 | 1.49 | 32.8% | 42.4% |
+| Fine-tuned S1 epoch 8 | 1.51 | 33.5% | 41.7% |
+| Another inference architecture | 1.21 | 38.9% | 35.5% |
+| Original recording | — | — | 26.3% |
 
-按秒计的最佳组在百分比误差上落后。短句多出半秒会被百分比放大，应按原时长分桶再看。两轮之间相差 0.02 秒，单凭这点无法选定模型。
+The best row in seconds lags in percentage error. Half a second matters more on short sentences; inspect by original-duration bucket. The two fine-tuned epochs differ by 0.02 s; that alone cannot select a checkpoint.
 
-更早的十句基频审计中，原录与第 6 轮的逐句中位 F0 均值分别为 316.4 和 289.4 Hz。底座到第 6 轮的逐句绝对误差从 2.40 到 2.42 半音。有声帧比例仅约 25%–38%。时长改善不能证明音高拟合改善。
+In an earlier 10-sentence pitch audit, mean per-sentence median F0 was 316.4 Hz for the original and 289.4 Hz for epoch 6. Per-sentence absolute error moved from 2.40 to 2.42 semitones from base to epoch 6. Voiced-frame ratio was only about 25–38%. Improved duration does not prove improved pitch fit.
 
-## 可执行的盲听流程
+## Actionable blind-listening protocol
 
-1. 让一人制作匿名副本，响度匹配、保留全部停顿，另存随机映射。按句打乱 A/B，平衡左右顺序。插入少量重复对检查评分一致性。
-2. 先不给原录，独立记错读、重复、截尾和异常停顿。再给同一句原录，分别评音色接近度、语气和节奏，每项 1–5 分（1 明显偏离，3 部分接近，5 很接近）。允许平局。
-3. 在揭盲前锁定评分。按句汇总听者偏好，分别列胜、平、负、失败及样本数。按长短、问句和强情绪分组。不要把同一句的多次评分当独立句子。
-4. 若提升只出现在个别句子，换种子和新句重测。保留未裁剪原始结果，任何后处理都作为独立条件。
+1. Have one person make anonymized copies, match loudness, keep every pause, and store a random mapping. Shuffle A/B order per sentence and balance left/right. Insert a few repeat pairs to check scoring consistency.
+2. First without the original, log misreads, repetitions, truncations and abnormal pauses. Then with the original sentence, rate timbre similarity, tone and rhythm 1–5 each (1 clearly off, 3 partially close, 5 very close). Ties allowed.
+3. Lock scores before unblinding. Summarize per-sentence preference as wins/ties/losses/failures and n; split by length, question and strong emotion. Do not count repeated ratings of one sentence as independent sentences.
+4. If improvement appears only on individual sentences, re-test with new seeds and new sentences. Keep untrimmed raw results; treat any post-processing as a separate condition.
+
+## Reference and auxiliary controls
+
+In the tested v2ProPlus path, one neutral reference anchors all outputs to similar pacing. Rotating references changed duration and active-energy dynamics in a 4-sentence test. Auxiliary references are fused by averaging `ge` conditioning vectors; in one measurement adding a neutral auxiliary reference lowered spectral centroid from 1642 to 1394 Hz and 4–8 kHz share from 6.88% to 5.70%. Prefer one clean reference unless explicit weights are implemented and validated. Check reference noise floor and leading/trailing breath before attributing quality problems to the model.

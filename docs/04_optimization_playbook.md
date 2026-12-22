@@ -1,25 +1,32 @@
-# 按成本安排下一轮实验
+# Next experiments ordered by cost
 
-先选一个主目标，例如问句收尾的盲听偏好。把漏字、异常静音和推理延迟作为同时检查的约束。每轮记录「改变项、保持项、代价、结果、是否保留」，未达到预先约定的质量要求就回退。
+Pick one primary target first, e.g. blind preference on question endings. Track dropped words, abnormal silence and inference latency as simultaneous constraints. Each round records changed factor, fixed factors, cost, result and keep/revert decision. Revert if it misses the pre-agreed quality bar.
 
-|优先级|何时值得做|最小对照与决策|
+| Priority | When it is worth doing | Minimal comparison and decision |
 |---|---|---|
-|1 数据核查|所有模型在同一批句子上出错|逐句复听错误集和等量正常集。核对转写、参考池交集、情绪覆盖、首尾裁剪。先纠正评测输入，训练数据要改时集中在下一次重训|
-|2 参考选择|音色接近，韵律总偏平|找干净的平稳、紧凑、起伏明显三类参考，各选两条。固定模型和采样，先用四句筛查，得到 24 个样本。保留在不同句长上都清楚自然的候选|
-|3 切分和采样|个别句子拖长或重复|先固定采样比 cut0 与 cut5，再固定切分比两个间隔。解决空白后对比预设，挑候选做单参数消融，换种子看失败率|
-|4 现有权重|训练后期主观表现不稳定|固定一侧权重，扫描另一侧各轮。若后期错读增加且盲听无增益，先用较早轮次|
-|5 数据补充与重训|不同参考、种子下都缺同类表现|补录短促、重音和疑问等缺口，保持设备和音量一致。固定开发集、底座和优化器更新预算，先只改数据。再用同一数据比较训练步数|
-|6 评估架构上限|清洗、条件和训练对照都进入平台期|用独立服务比较其他架构，记录显存、首包和整句耗时、可训练性与授权。若代价超预算，保留现有方案并说明不适用的语气|
+| 1 Data audit | All models fail on the same set of sentences | Re-listen to error set and an equal-sized normal set. Check transcripts, reference-pool intersection, emotion coverage, head/tail trimming. Fix evaluation inputs first; batch training changes into the next retrain |
+| 2 Reference selection | Timbre is close but prosody is always flat | Find clean steady, tight, and strongly varied references, two each. Fix model and sampling; screen with four sentences (24 samples). Keep candidates that stay clear and natural across lengths |
+| 3 Segmentation and sampling | Individual sentences drag or repeat | Fix sampling, compare `cut0` vs `cut5`; fix segmentation, compare two intervals. After fixing silence, compare presets and run one-factor ablations on finalists with new seeds |
+| 4 Existing checkpoints | Late training is subjectively unstable | Fix one side of the pair and scan the other across epochs. If late checkpoints add misreads without blind-listening gain, use an earlier epoch |
+| 5 Data addition and retrain | A behavior is missing across references and seeds | Record short, stressed and question forms at matched device/level. Freeze dev set, base and optimizer-update budget; change only data first, then compare training-step budgets with same data |
+| 6 Evaluate architecture ceiling | Cleaning, conditioning and training comparisons plateau | Compare another architecture behind an isolated service; record VRAM, time-to-first-audio, full-sentence latency, trainability and license. If cost exceeds budget, keep current plan and document unsupported styles |
 
-## 从一次联合实验拆出可验证的问题
+## Split a joint experiment into falsifiable questions
 
-一次两句试验同时把 cut5 换成 cut0、间隔从 0.3 改为 0.2 秒，并从 baseline 换成 lively。两组模型平均时长分别变化 −14.1% 和 +7.1%。样本少且改动多，不能据此断言提高温度能加快语速。
+One two-sentence trial changed `cut5` to `cut0`, interval 0.3 to 0.2 s, and baseline to lively at the same time. Average duration changed by -14.1% and +7.1% across two model groups. With few samples and several changed factors, do not claim higher temperature speeds up speech.
 
-|预设|temperature|top_p|重复惩罚|top_k|
+| Preset | temperature | top_p | repetition_penalty | top_k |
 |---|---:|---:|---:|---:|
-|baseline|0.85|0.90|1.35|15|
-|lively|0.95|0.95|1.20|15|
+| baseline | 0.85 | 0.90 | 1.35 | 15 |
+| lively | 0.95 | 0.95 | 1.20 | 15 |
 
-用多参考脚本各跑一次 `--cut cut5 --interval 0.3`、`--cut cut0 --interval 0.3`、`--cut cut0 --interval 0.2`，每次新建输出目录。前两次同一预设之差估计切分影响，后两次同一预设之差估计间隔影响，同次两预设之差估计联合采样影响。要拆分采样因素，在私有副本的预设字典中复制 baseline，每次只改其中一项。
+Run the multi-reference script once each with `--cut cut5 --interval 0.3`, `--cut cut0 --interval 0.3`, `--cut cut0 --interval 0.2`, using a new output directory each time. Difference between first two estimates segmentation; between last two estimates interval; between conditions with same segmentation estimates joint sampling. To isolate sampling factors, copy baseline in a private preset dictionary and change one field at a time.
 
-若某条参考只在单个预设下有效，把「参考 × 预设」作为候选整体再验证。优先听异常样本，随后盲听随机样本。最后一次测试只比较锁定的候选和原基线。
+If a reference works only under one preset, test the (reference x preset) pair as a whole. Listen to failures first, then random samples. Final test compares only the locked candidate against the original baseline.
+
+## What to do after the first listening round
+
+- If a long internal gap appears only in `cut5`, check chunk boundaries and start/end breath before changing model weights.
+- For trimming, preserve natural 0.2–0.4 s pauses and ellipsis pauses; compress only gaps longer than about 1.2 s and cap trailing silence. Normalize by peak limiting rather than pulling everything to full scale.
+- When using multiple references, verify whether the upstream implementation appends or averages conditioning vectors; if it averages with equal weights, interpret timbre changes before attributing them to "more emotion".
+- Write down the optimizer-update formula for your trainer: `epochs * ceil(items / batch) / gradient_accumulation`. Epoch counts alone can hide severe under-training.

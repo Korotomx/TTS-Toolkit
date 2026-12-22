@@ -1,17 +1,82 @@
-# 单说话人 TTS 微调实验工具箱
+# TTS-Toolkit
 
-用于自录或已授权的角色语音实验。围绕 GPT-SoVITS，把中文录音清洗、分层留出、特征验收、单卡微调、本地推理和配对评测串起来。可以分别回答「训练到哪一轮」「换参考有没有用」「停顿从哪里来」。工具由实际实验脚本精简而来，历史数字仅作排障示范。
+A compact toolkit and diagnostic playbook for **single-speaker TTS fine-tuning with GPT-SoVITS**: dataset cleaning, stratified holdout, feature checks, staged fine-tuning, local inference and paired evaluation.
 
-## 运行前
+It is designed to answer practical questions such as:
 
-- Linux 或 WSL、Bash、Python 3.10+。先激活与本地 GPT-SoVITS 兼容的 Python 环境。训练使用 Linux 文件锁、单张 CUDA 卡和混合精度。独立测量只需 Python 和 NumPy。
-- 清洗另需 SciPy、SoundFile、libsndfile 和 pyloudnorm。服务使用 PyYAML、PyTorch、Uvicorn 及上游完整依赖。可用本地轮包目录补齐工具依赖，版本须兼容上游。
-- 自备含 `api_v2.py` 和 `GPT_SoVITS/` 的可信上游副本。训练适配 v2ProPlus，要求有 `configs/s2v2ProPlus.json`、`configs/s1longer-v2.yaml` 和相应训练入口；脚本针对 GPT-SoVITS `main` 的 `6d51ffc`（2026-11-12）核验，其他版本可能需要适配。预训练目录默认在上游的 `GPT_SoVITS/pretrained_models`，需备齐 BERT、HuBERT、说话人编码器、语种识别文件和 S1、S2 G/D 权重。以训练预检列出的文件布局为准。不同上游版本的模板和热切接口可能不同。
-- 私有工作区与上游都放在本仓库外。清洗报告含转写，运行产物、模型、命令历史和服务输出都按私有资料处理。仅加载可信权重，仅在受信任的本机运行，避免其他客户端同时换权重。
+- Which checkpoint/epoch is actually better on held-out sentences?
+- Does a different reference clip change emotion or only change timbre?
+- Where do long pauses, breath sounds or silence failures come from?
+- Is a problem caused by data, training budget, segmentation or the model architecture?
 
-## 快速开始
+> **Scope:** this repository contains code, documentation and aggregate diagnostic charts only. It does **not** contain audio, transcripts, speaker names, model weights or credentials. Use it with your own voice or with data/speakers you are authorized to use.
 
-从仓库根目录执行。将下面的路径替换为真实绝对路径。`TTS_RUNTIME` 直接指向上游仓库根目录。已有环境可跳过安装命令。
+![Results overview](assets/results_overview.png)
+
+*Aggregate metrics from an internal single-speaker experiment (no audio or speaker identity included). Fine-tuning reduced holdout duration error from 2.33 s (baseline) to 1.49 s (e6); both e6 and e8 eliminated severe silence failures; a zero-shot turbo model had lower average duration error but one tail-silence failure.*
+
+## What this toolkit helps you measure
+
+### 1. Objective holdout metrics
+
+![Training diagnostics](assets/training_diagnostics.png)
+
+*Left: GPT (s1) loss and top-3 accuracy over 8 epochs in an early run; because gradients accumulate for 4 batches, the logged step count corresponds to roughly 352 optimizer updates. Right: SoVITS (s2) generator losses over 6 epochs; the loss was still unstable near step 900, showing an undertrained schedule.*
+
+### 2. Reference conditioning and pause/trim controls
+
+![Reference and pause controls](assets/reference_and_pause_controls.png)
+
+*Left panels: changing the reference audio shifts output duration and active-energy dynamics; adding a neutral auxiliary reference changes little in this metric while averaging timbre in the acoustic model. Right panels: on a long test sentence, `cut0` + a small fragment interval avoids the extra breath episodes introduced by `cut5`; gentle trimming removes only very long silent gaps while preserving natural short pauses.*
+
+## Pipeline
+
+```mermaid
+flowchart LR
+    A["Private audio + transcripts<br/>(single speaker)"] --> B["Clean / trim / resample<br/>32 kHz mono, loudness"]
+    B --> C["Stratified train / holdout<br/>fixed dev set"]
+    C --> D["Feature prep<br/>BERT · HuBERT · SV · semantic tokens"]
+    D --> E["Stage 1: SoVITS acoustic model"]
+    D --> F["Stage 2: GPT semantic model"]
+    E --> G["Paired inference service<br/>local HTTP"]
+    F --> G
+    G --> H["Metrics + blind listening<br/>duration · F0 · silence · dynamics"]
+    H --> I["Diagnostic report<br/>and next experiment"]
+```
+
+## Repository contents
+
+| Path | Purpose |
+| --- | --- |
+| `scripts/prepare_dataset.py` | Trim, filter, normalize and stratify a single-speaker dataset; writes `train.list` / `holdout.list` and a report |
+| `scripts/train_wrapper.py` | Staged GPT-SoVITS training wrapper (`prep` / `s2` / `s1` / `all`) with resume checks and weight export |
+| `scripts/eval_profiles.py` | Run paired evaluations against a local API service; supports explicit GPT+SoVITS profile pairs |
+| `scripts/audit_metrics.py` | Offline metrics: duration, silence, F0 (YIN), energy dynamics, spectral centroid |
+| `scripts/tts_server_wrapper.py` | Local inference wrapper that disables per-length cuDNN autotuning and keeps latency stable |
+| `scripts/start_tts.sh` | Example launch helper for the local GPT-SoVITS service |
+| `scripts/exp_refs_and_sampling.py` | Multi-reference and sampling-preset comparison |
+| `docs/01_pipeline.md` | End-to-end workflow: data isolation, filtering, staged acceptance, experiment design |
+| `docs/02_pitfalls_and_fixes.md` | Diagnostic playbook from real failure modes |
+| `docs/03_evaluation.md` | Objective metrics + blind-listening protocol |
+| `docs/04_optimization_playbook.md` | Cost-ordered improvement experiments |
+| `docs/05_leak_check.md` | Release hygiene and what is not in this repository |
+| `configs/example_config.yaml` | Placeholder inference configuration |
+| `examples/README.md` | Smoke-test guide with self-recorded or public-domain audio |
+
+## Requirements
+
+- Linux or WSL, Bash, Python 3.10+.
+- A trusted local copy of [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) with `api_v2.py` and `GPT_SoVITS/`.
+- For training: v2ProPlus-compatible upstream files (`configs/s2v2ProPlus.json`, `configs/s1longer-v2.yaml`), BERT, HuBERT, speaker-verification encoder, language-ID model, and S1/S2 pretrained weights.
+- For dataset preparation: NumPy, SciPy, SoundFile, pyloudnorm.
+- For inference/evaluation scripts: Python standard library plus the upstream runtime dependencies.
+- One CUDA GPU; the reference runs used a single 8 GB laptop GPU with batch size 2 and mixed precision.
+
+Compatibility was verified against GPT-SoVITS `main` commit `6d51ffc` (2026-11-12). Other revisions may need small interface or template adjustments.
+
+## Quick start
+
+Run everything from the repository root and replace placeholder paths. Keep all private data and model outputs outside the repository.
 
 ```bash
 export TTS_RUNTIME=/path/to/GPT-SoVITS
@@ -20,41 +85,49 @@ mkdir -p "$WORK"
 python3 -m pip install --no-index --find-links /path/to/wheels numpy scipy soundfile pyloudnorm PyYAML
 ```
 
-**第一步**　按[自录示例](examples/README.md)准备输入。若只想体验评测，可以直接用已有授权模型和手工留出清单，从第三步开始。
+1. **Prepare data** (see `examples/README.md` for the input list format):
 
 ```bash
 python3 scripts/prepare_dataset.py --manifest "$WORK/input.json" --output "$WORK/clean" --holdout 2
 python3 scripts/audit_metrics.py "$WORK/ref.wav"
 ```
 
-**第二步**　使用足量数据训练。先在命令末尾加 `--dry-run` 检查路径与计划，它仍需要本地模型和模板。正式运行前停掉推理服务。
+2. **Train** (preview first; stop any running inference service before training):
 
 ```bash
 python3 scripts/train_wrapper.py all --repo "$TTS_RUNTIME" --dataset-dir "$WORK/clean" \
   --exp-dir "$WORK/run1" --s2-batch 2 --s1-batch 2 --s2-epochs 6 --s1-epochs 8
 ```
 
-导出在 `$WORK/run1/weights/s1` 和 `$WORK/run1/weights/s2`。可将 `all` 换成 `prep`、`s2`、`s1` 分段验收。
-
-**第三步**　复制 [YAML 示例](configs/example_config.yaml) 到 `$WORK/infer.yaml`，填入两份匹配的推理权重和两个编码器目录的绝对路径。YAML 不展开环境变量。若上游要求完整模板，将示例的 custom 节合并到私有模板。启动后等待加载完成。
+3. **Start the local service** after copying `configs/example_config.yaml` to a private YAML and filling in paired weights and feature directories:
 
 ```bash
 bash scripts/start_tts.sh "$WORK/infer.yaml" 9880
 ```
 
-**第四步**　在另一终端激活相同环境，设置同一个 WORK。参考转写必须与录音逐字相符。下列命令使用当前模型，分别做单参考基线和多参考交叉比较。输出目录必须尚不存在。加 `--dry-run` 可离线读取音频并核对计划数量。
+4. **Evaluate** against `holdout.list`; use `--profile` to test explicit GPT+SoVITS combinations:
 
 ```bash
 python3 scripts/eval_profiles.py --holdout "$WORK/clean/holdout.list" \
-  --ref "$WORK/ref.wav" --prompt-text '窗边的薄荷长出了两片新叶子。' --out "$WORK/base"
+  --ref "$WORK/ref.wav" --prompt-text 'The mint by the window grew two new leaves.' --out "$WORK/base"
 python3 scripts/exp_refs_and_sampling.py --holdout "$WORK/clean/holdout.list" \
   --refs "$WORK/refs.list" --seed 42 --cut cut0 --interval 0.3 --out "$WORK/grid"
 ```
 
-两条命令均可追加多个 `--profile "LABEL=GPT_PATH,VITS_PATH"`。例如设置好各权重环境变量后，追加 `--profile "early=$S1_E6,$S2_E6" --profile "late=$S1_E8,$S2_E6"`。需要上游的 `/set_gpt_weights`、`/set_sovits_weights`、`/set_refer_audio` 都返回成功。若热切失败，使用各自的私有 YAML 分别重启，省略该参数并分目录评测。默认请求本机 9880 端口，使用 `--port` 修改。
+Both commands accept repeated `--profile "LABEL=GPT_PATH,VITS_PATH"` arguments. If weight hot-switching fails in your upstream version, restart separate services with separate YAML files instead. See [pipeline](docs/01_pipeline.md), [troubleshooting](docs/02_pitfalls_and_fixes.md), [evaluation](docs/03_evaluation.md) and [optimization playbook](docs/04_optimization_playbook.md).
 
-查看输出的 `metrics.json`，先看失败数，再比较配对误差和盲听偏好。完整步骤见[流程](docs/01_pipeline.md)、[排障](docs/02_pitfalls_and_fixes.md)、[评测](docs/03_evaluation.md)、[优化顺序](docs/04_optimization_playbook.md)与[发布检查](docs/05_leak_check.md)。
+## What the diagnostics found (summary)
 
-## 授权与责任
+- **Reference audio matters for prosody.** Using one neutral reference for every sentence flattened high-arousal lines; rotating references changed duration and energy dynamics. Always quarantine references that overlap the evaluation set.
+- **Auxiliary references are averaged, not appended.** In the tested v2ProPlus path, multiple references are combined as a mean of fused conditioning vectors. This can mask emotion and dull timbre; prefer one clean, style-appropriate reference unless you deliberately implement weighted mixing.
+- **Segmentation creates breath artifacts.** `cut5` with a 0.3 s gap produced extra breath-like segments at chunk boundaries. `cut0` with a short interval and conservative silence trimming gave more natural pacing.
+- **Undertraining hides in epoch counts.** The tested GPT trainer accumulated gradients for four batches per optimizer step and locked the learning rate; eight epochs meant only about 352 updates. Report optimizer steps, not only epochs.
+- **Not all checkpoint pairs get evaluated.** Pair every saved semantic checkpoint with an available acoustic checkpoint explicitly; otherwise later epochs can be skipped silently.
+- **v5-series weights are inference-oriented in the tested revision.** Fine-tuning stayed on v2ProPlus; a zero-shot turbo model was useful as a pace/evaluation reference but was not directly trainable with the same pipeline.
 
-原创代码和文档均采用 [MIT](LICENSE)。请确认说话人同意和训练、合成、展示的许可范围。工具不提供数据或模型，不保证声音相似度和特定硬件性能。详见 [NOTICE](NOTICE.md)。
+## Ethics, privacy and license
+
+- Do not commit or publish private audio, transcripts, speaker names, reference clips, fine-tuned weights or inference logs.
+- Obtain explicit consent from the speaker and rights holders before training or publishing a voice model; verify data/voice rights for your jurisdiction.
+- Label synthetic speech and do not use it for impersonation, fraud or deception.
+- Original code and documentation in this repository are released under the [MIT License](LICENSE). GPT-SoVITS and pretrained models are separate projects with their own licenses; see [NOTICE](NOTICE.md).

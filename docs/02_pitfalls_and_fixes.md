@@ -1,32 +1,36 @@
-# 排障手册
+# Troubleshooting playbook
 
-下面的数值来自特定版本的小样本实验。先在自己的环境复核症状，再改设置。
+The numbers below come from small-sample experiments on a specific revision. Reproduce symptoms in your own environment before changing settings.
 
-## 感情读不出来
+## Emotion sounds flat
 
-**中性参考锚定。** 若几组权重都像同一种慢速朗读，先量参考的停顿比例和音高起伏。固定权重、句子与种子，只换一条发音清楚、停顿紧凑的参考。一次四句对照中，两组模型的平均静音占比分别从 39.2% 降至 25.4%、从 30.8% 降至 22.0%。检查是否吞字，并用多条同风格参考复测，排除恰好选中一条好样本。
+**Neutral reference anchoring.** If several weight sets sound like the same slow reading, measure silence ratio and pitch variation of the reference first. Fix weights, sentence and seed, and swap only one reference for a clear, tightly paced sample. In one 4-sentence comparison, average silence ratio fell from 39.2% to 25.4% and from 30.8% to 22.0% across two model groups. Check for dropped words and repeat with several references of the same style.
 
-**清洗误杀。** 一次筛选从 497 条留下 377 条。低于 1.5 秒的 69 条中有 11 条带感叹号，合格的 22 条感叹句又有 7 条进了留出集，训练中只剩 15/357。标点只能提示抽听方向。先逐条确认短句完整且无噪声。将批准的短句和原合格集组成新清单，再用 `--min-seconds 1.0`。该开关作用于整份清单。核对训练裁片长度（一次配置约 0.64 秒），不要用补零凑长度。锁定原开发集成员，重新核对拆分再比较短句召回与听感。
+**Over-aggressive filtering.** One filter kept 377 of 497 clips. Of 69 clips shorter than 1.5 s, 11 contained exclamation marks; among 22 eligible exclamations, 7 were assigned to holdout, leaving only 15/357 in training. Punctuation is only a pointer for listening. Confirm short clips are complete and clean first. Build a new list from approved short clips plus the originally accepted set, then use `--min-seconds 1.0` (applies to the whole list). Check training segment length (one config used ~0.64 s); do not pad to fake length. Freeze the original dev-set members and re-check splits before comparing short-clip recall and listening.
 
-**占位符污染。** 如果出现莫名音节，先比对音频、原文、规范化文本和音素。检查花括号、尖括号、格式串、舞台提示。按实际发音重标，无法确认时剔除。重新提取特征，检查新文字表和随机抽听结果。直接删除标记可能留下缺词的转写。
+**Placeholder contamination.** If you hear unexplained syllables, compare audio, original text, normalized text and phonemes. Look for braces, angle brackets, format strings and stage directions. Re-transcribe to the actual speech, or drop when uncertain. Re-extract features and check the new text table and random samples. Simply deleting markers can leave missing words in the transcript.
 
-## 成绩过好或曲线异常
+## Scores look too good or curves look odd
 
-**留出泄漏。** 把参考、训练与留出按音频摘要、规范化文本和原始录音区间求交集。若 20 条中有 2 条曾作参考，保留历史全量结果，另报排除后的 18 条。选参结束再用独立录音验证。换文件名不会消除泄漏。
+**Holdout leakage.** Intersect reference, training and holdout sets by audio digest, normalized text and original recording interval. If 2 of 20 holdout clips were used as references, keep historical aggregate results and also report results on the remaining 18. Validate on independent recordings after selection. Renaming files does not remove leakage.
 
-**GPT 更新太少。** 一次训练清单有 357 条，加载器只接纳 355 条。先查音素数 × 25 / 语义 token 数落在 3–25 之外的样本（仅适用于对应 25 Hz 实现）。再查优化器调用。该版本每轮 178 批，批号从零起且仅在正的 4 的倍数更新，每轮 44 步，6 轮约 264 步，8 轮约 352 步。核对断点中的 step 和首尾批次，勿把批次数当更新数。
+**Too few GPT updates.** One 357-clip list admitted 355 items. First check samples whose phoneme-count x 25 / semantic-token-count falls outside 3–25 (for the corresponding 25 Hz implementation). Then check optimizer calls. That version had 178 batches per epoch (zero-based), updated only on positive multiples of 4, giving 44 updates/epoch: about 264 for 6 epochs and 352 for 8 epochs. Read step counters and first/last batches in checkpoints; do not confuse batch count with optimizer updates.
 
-**学习率改了没生效。** 在优化器更新前后读取各参数组的实际 lr，和配置对照。受检版本的 `AR/modules/lr_schedulers.py` 内部曾覆盖到 0.002。先确认调用顺序与硬编码，再在独立上游副本中修正并做短跑，画前几十步实际曲线。包装脚本不改上游调度器。
+**Learning rate change had no effect.** Read each parameter group's actual lr before and after optimizer update and compare with config. The inspected `AR/modules/lr_schedulers.py` overwrote lr to 0.002 internally. Confirm call order and hard-coding, then fix in a separate upstream copy and run a short test with the first few dozen steps plotted. The wrapper does not patch upstream schedulers.
 
-**漏评 e8。** 按相同轮号求交集时，S2 只到第 6 轮会让 S1 第 7、8 轮消失。显式列出 S1 第 6、7、8 轮各配同一 S2 第 6 轮。核对每组请求数、成功数和实际加载路径。
+**Epoch 8 was never evaluated.** Pairing checkpoints by identical epoch number dropped S1 epochs 7 and 8 when S2 stopped at epoch 6. Explicitly pair S1 epochs 6/7/8 with the same S2 epoch 6. Verify request counts, successes and actual loaded paths per group.
 
-## 合成出现长空白或忽快忽慢
+## Long gaps or uneven pacing
 
-**切分与静音。** 旧实验中一组 10 条尾部都恰好有 9,600 个零采样点，在 32 kHz 下等于 0.3 秒。另一次 76 条新合成有 3 条出现严重句内或尾部长空白。先分开数尾部连续零值和句内低能量帧。保持 cut5 只改间隔，核对服务是否钳制最小值。恢复原间隔只改 cut0，再检查停顿位置和末字。固定补零只能解释对应时长。若仍有秒级空白，进一步看分段输出、语义序列长度和停止位置，保留异常率。
+**Segmentation and silence.** One old batch of 10 outputs all ended with exactly 9,600 zero samples (0.3 s at 32 kHz). In another 76-sample run, 3 outputs had severe internal or trailing silence. Count trailing zeros and internal low-energy frames separately. Keep `cut5` and change only the interval; check whether the service clamps the minimum. Restore the original interval and change only to `cut0`, then re-check pause positions and final words. Fixed zero-padding explains only the matching duration. If second-long gaps remain, inspect segment outputs, semantic-sequence length and stop reason, and report failure rate.
 
-**新长度延迟。** 首次加载、同长复跑和不同长度热请求分开计时。某环境热态换长度仍需 20–45 秒，上游会重新开启 cuDNN benchmark。包装器在调用推理前再关闭它。相同环境的新文本热请求曾降至 1–2.4 秒。重启对照，报告冷启动和热态中位数、P95，检查上游是否在更深处再次覆盖设置。
+**Latency for new lengths.** Time first load, repeat same-length and new-length warm requests separately. In one environment, warm requests with new lengths still took 20–45 s because upstream re-enabled cuDNN benchmark. The wrapper disables it again before each inference call. New-text warm requests in the same environment dropped to 1–2.4 s. Restart to compare; report cold start and warm median/P95; check whether upstream overrides the setting deeper down.
 
-## 训练起不来
+**Reference noise transfer and auxiliary references.** One reference clip carried a -38.3 dB noise floor and 13.45% energy above 8 kHz; synthesized audio inherited a >10 dB higher noise floor. Audit reference clips with waveform checks and trim leading/trailing breaths. In the inspected v2ProPlus path, multiple references are fused by averaging `ge` vectors (`torch.stack(...).mean(0)`), so adding a neutral auxiliary reference can mask emotion and dull timbre; in one measurement spectral centroid dropped from 1642 to 1394 Hz (4–8 kHz share 6.88% -> 5.70%). Prefer one clean, style-appropriate reference unless you explicitly implement weighted mixing.
 
-- **版本入口。** 在受检版本中 v5turbo 可推理，未提供对应训练入口。先查训练模板、模型类和预训练文件是否匹配。这里用 v2ProPlus 训练，其他架构用独立适配的服务评测。先确认单条推理成功。
-- **8 GB 显存。** 停掉推理，用单卡、混合精度、两阶段串行、各 batch 2 起试。一次 S2 六轮共 1,074 步，峰值约 6.9 GB。显存不足先查其他进程和最长片段，再开新实验把出错阶段 batch 降到 1。完整跑过最长批次及保存点，重新计算有效更新数。
+**Breath-like gaps from chunk boundaries.** `cut5` split one long test sentence into three chunks, and breath-like low-energy segments appeared at chunk starts (weak broadband 1.46 s total); `cut0` with a tight interval reduced it to 0.79 s (original 0.54 s). If trimming is used, keep 0.2–0.4 s pauses and only compress gaps longer than ~1.2 s (keep ellipsis pauses); cap trailing silence above 0.5 s to ~0.25 s; limit peak instead of normalizing everything to full scale.
+
+## Training fails to start
+
+- **Version entry points.** In the inspected revision v5turbo supported inference but had no matching training entry. Check training template, model class and pretrained files match first. This toolkit trains v2ProPlus; evaluate other architectures with an isolated service. Confirm single-request inference before batch runs.
+- **8 GB VRAM.** Stop inference; try one GPU, mixed precision, serial stages and batch size 2 per stage. One S2 run of 6 epochs (1,074 steps) peaked around 6.9 GB. If VRAM is short, check other processes and longest clips first, then open a new experiment and drop the failing stage's batch to 1. Run the longest batch and save point end-to-end and recompute effective update count.

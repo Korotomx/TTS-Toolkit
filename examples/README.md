@@ -1,28 +1,28 @@
-# 先用自录数据走通一次
+# Smoke-test with your own recordings
 
-建议同一人在安静房间、固定麦距录制，逐句单独保存。也可使用授权明确或公有领域的录音，另行核实声音使用许可。以下均为自拟测试句。把文件放在首页定义的私有工作区，使用单声道 32 kHz、16 位 PCM WAV。独立指标工具也接受至少 8 kHz 的 24/32 位整数 PCM。
+Record one speaker in a quiet room at a fixed microphone distance, one sentence per file. Authorized or public-domain recordings are fine too if their voice-use terms are verified. The sentences below are invented for testing. Put files in the private workspace defined in the README, as mono 32 kHz 16-bit PCM WAV. The standalone metrics tool also accepts 24/32-bit integer PCM at >= 8 kHz.
 
-## 只测推理
+## Inference only
 
-录两条独立参考，各约 4–7 秒。保存为工作区根目录的两份音频，并把下面两行存成 UTF-8 的 `refs.list`。第一列相对清单所在目录，另三列依次是说话人标签、语言和准确转写。
+Record two independent references, about 4–7 s each. Save them in the workspace root and create UTF-8 `refs.list` with the following columns: relative path, speaker tag, language, exact transcript.
 
 ```text
 ref.wav|speaker|zh|窗边的薄荷长出了两片新叶子。
 second.wav|speaker|zh|沿着湖边的小路慢慢走，就能看到那座木桥。
 ```
 
-另外录两条目标句，放在同一目录，新建 `manual.list`。
+Record two target sentences in the same folder and create `manual.list`.
 
 ```text
 short.wav|speaker|zh|蓝色的纸盒放在哪一层？
 long.wav|speaker|zh|等最后一盘饼干放凉，再把饼干装进铁盒里。
 ```
 
-按首页启动服务，将评测命令中的 `--holdout` 改为 `"$WORK/manual.list"`。单模型基线应有两条结果，交叉实验应有 2 句 × 2 参考 × 2 预设共 8 条。未启动服务时可以先加 `--dry-run`。若报告音频路径歧义，检查清单旁和其 wav 子目录是否有同名文件。
+Start the service as shown in the README and replace `--holdout` with `"$WORK/manual.list"`. The single-model baseline should produce two results; the cross-reference run should produce 2 sentences x 2 references x 2 presets = 8 results. Add `--dry-run` to inspect the plan without a running service. If audio paths are ambiguous, check for same-named files beside the list and in its `wav` subdirectory.
 
-## 再测清洗和拆分
+## Then test cleaning and splitting
 
-另录以下四句，路径相对 `$WORK/input.json`。将下方数组保存为该文件。
+Record four more sentences; paths are relative to `$WORK/input.json`. Save this array there:
 
 ```json
 [
@@ -33,4 +33,4 @@ long.wav|speaker|zh|等最后一盘饼干放凉，再把饼干装进铁盒里。
 ]
 ```
 
-运行首页第一步。若四条都合格，留出两条后应有两条训练记录。被拒绝时先查看 `--dry-run` 的 filtered 计数，核实录音电平、时长及转写。正式运行会生成 `wav/`、`train.list`、`holdout.list` 和 `dataset_report.json`。这点数据只用于检查格式与拆分。训练前扩大授权语料，预留独立测试集，改用全新输出目录并按覆盖需求调整留出数。
+Run step 1 in the README. If all four pass, holding out two leaves two training items. If clips are rejected, check `--dry-run` filtered counts, recording level, duration and transcript. A real run writes `wav/`, `train.list`, `holdout.list` and `dataset_report.json`. This tiny set only checks format and splitting. Expand to authorized data, reserve an independent test set, use a fresh output directory and tune holdout size before training.
