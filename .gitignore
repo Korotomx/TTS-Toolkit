@@ -18,3 +18,5 @@
 !/scripts/tts_server_wrapper.py
 !/scripts/start_tts.sh
 !/scripts/audit_metrics.py
+!/assets/
+!/assets/*.png
