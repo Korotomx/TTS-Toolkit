@@ -1,6 +1,6 @@
 # Release hygiene check
 
-The published snapshot contains source scripts, configuration examples, documentation, three aggregate charts under `assets/`, the license/notice and ignore rules. Only files in this standalone repository are part of the release.
+The published snapshot contains source scripts, configuration examples, documentation, four aggregate charts under `assets/`, the license/notice and ignore rules. Only files in this standalone repository are part of the release.
 
 | Check | Result |
 | --- | ---: |
@@ -19,7 +19,7 @@ The published snapshot contains source scripts, configuration examples, document
 
 ## Figures
 
-The three PNG charts under `assets/` were generated from aggregate experiment summaries (duration error, silence ratio, training curves, energy dynamics, pause/trim comparisons). They contain no audio, waveform excerpts, speaker names, character names or transcripts.
+The four PNG charts under `assets/` were generated from aggregate experiment summaries (duration error, silence ratio, training curves, energy dynamics, pause/trim comparisons and cross-evaluation results). They contain no audio, waveform excerpts, speaker names, character names or transcripts.
 
 ## Limitations
 

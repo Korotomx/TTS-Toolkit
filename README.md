@@ -29,6 +29,12 @@ It is designed to answer practical questions such as:
 
 *Left panels: changing the reference audio shifts output duration and active-energy dynamics; adding a neutral auxiliary reference changes little in this metric while averaging timbre in the acoustic model. Right panels: on a long test sentence, `cut0` + a small fragment interval avoids the extra breath episodes introduced by `cut5`; gentle trimming removes only very long silent gaps while preserving natural short pauses.*
 
+### 3. Longer-retrain cross-evaluation
+
+![Retrain evaluation](assets/retrain_evaluation.png)
+
+*A 20-sentence holdout evaluated across 9 GPT x SoVITS checkpoint pairs (180/180 syntheses completed). With the same GPT checkpoint, changing the SoVITS epoch leaves sentence duration unchanged in this setup; GPT epoch choice strongly affects pacing (GPT e20: 1.27 s duration MAE vs 1.41 s for e8 and 1.56 s for e12). Acoustic/timbre selection between SoVITS epochs still requires listening.*
+
 ## Pipeline
 
 ```mermaid
