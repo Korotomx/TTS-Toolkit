@@ -1,0 +1,20 @@
+# Only publish reviewed source and documentation.
+*
+!/.gitignore
+!/LICENSE
+!/NOTICE.md
+!/README.md
+!/docs/
+!/docs/0[1-5]_*.md
+!/examples/
+!/examples/README.md
+!/configs/
+!/configs/example_config.yaml
+!/scripts/
+!/scripts/prepare_dataset.py
+!/scripts/train_wrapper.py
+!/scripts/eval_profiles.py
+!/scripts/exp_refs_and_sampling.py
+!/scripts/tts_server_wrapper.py
+!/scripts/start_tts.sh
+!/scripts/audit_metrics.py

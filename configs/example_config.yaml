@@ -1,0 +1,10 @@
+# Copy to a private directory. Replace all four absolute paths before use.
+custom:
+  version: v2ProPlus
+  device: cuda
+  is_half: true
+  t2s_weights_path: /path/to/semantic.ckpt
+  vits_weights_path: /path/to/acoustic.pth
+  bert_base_path: /path/to/chinese-roberta-wwm-ext-large
+  # Spelling follows the upstream inference interface.
+  cnhuhbert_base_path: /path/to/chinese-hubert-base
