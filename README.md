@@ -15,6 +15,22 @@ It is designed to answer practical questions such as:
 
 *Aggregate metrics from an internal single-speaker experiment (no audio or speaker identity included). Fine-tuning reduced holdout duration error from 2.33 s (baseline) to 1.49 s (e6); both e6 and e8 eliminated severe silence failures; a zero-shot turbo model had lower average duration error but one tail-silence failure.*
 
+## Reference conditioning on public data (Experiment 0)
+
+Evaluated on **LJSpeech** (`D_test` 200 sentences, seed 42; fine-tuned GPT-SoVITS v2ProPlus on a disjoint 300-utterance split). `B2c` adds two clean auxiliary references with equal weights; `B2a` replaces them with 15 dB SNR noisy versions; `B3*` uses weighted fusion (`0.8/0.1/0.1` or `0.5/0.25/0.25`).
+
+![Reference conditioning ablations](assets/exp0_reference_fusion.png)
+
+*Equal-weight noisy auxiliary references leak noise and compress F0 range (B2a); weighting the primary reference restores almost all of it (B3a80), with a dose-response trend (B3a50). Output duration is identical across all six conditions (6.697 s): the primary reference controls prosody pacing while the pooled reference embedding controls timbre/spectral quality.*
+
+Key findings (full table in [docs/06_reference_conditioning_results.md](docs/06_reference_conditioning_results.md)):
+
+- **Noise transfer is real and large**: B2a vs B0 raises noise floor by +8.30 dB, weak-broadband ratio by +0.033, WER by +0.011, and lowers DNSMOS BAK by 0.20.
+- **Equal-weight clean auxiliaries also dilute**: B2c vs B0 shifts spectral centroid by −155 Hz, spectral tilt by −0.89 dB/oct, and F0 range by −21 Hz.
+- **Weighted fusion (0.8/0.1/0.1) recovers the damage**: vs B2a, median noise floor −7.04 dB (186/200 sentences), weak-broadband 198/200 and breath 196/200 sentences lower, F0 range +20 Hz, WER back to the single-reference level.
+- **Metrics**: DSP descriptors (`refbank.py` / `eval_metrics.py`) plus ASR WER/CER, ECAPA SECS, DNSMOS (`eval_full_metrics.py`).
+- **Data splits**: five disjoint sets `D_ft / D_ref / D_gate / D_val / D_test` with deduplication, audio-hash checks and 3 alternative split seeds; see [docs/07_public_dataset_split.md](docs/07_public_dataset_split.md).
+
 ## What this toolkit helps you measure
 
 ### 1. Objective holdout metrics
@@ -58,6 +74,21 @@ flowchart LR
 | `scripts/train_wrapper.py` | Staged GPT-SoVITS training wrapper (`prep` / `s2` / `s1` / `all`) with resume checks and weight export |
 | `scripts/eval_profiles.py` | Run paired evaluations against a local API service; supports explicit GPT+SoVITS profile pairs |
 | `scripts/audit_metrics.py` | Offline metrics: duration, silence, F0 (YIN), energy dynamics, spectral centroid |
+| [RefBank and paired metrics](docs/metrics_and_refbank.md) | Extract reference descriptors and compare generated audio with GT and references offline |
+| `scripts/refbank.py` | Extract interpretable quality/prosody descriptors from candidate reference WAVs |
+| `scripts/eval_metrics.py` | DSP metrics on paired manifests (duration, silence, F0, spectra, noise floor) |
+| `scripts/eval_full_metrics.py` | Full objective stack: ASR WER/CER, ECAPA speaker cosine (SECS), DNSMOS/SQUIM quality proxies, optional MCD; see [docs](docs/metrics_and_refbank.md#full-objective-stack-wercer-secs-quality-proxies-and-mcd) (model paths are configurable) |
+| `scripts/prepare_public_dataset.py` | Build five-set single-speaker manifests (`D_ft/D_ref/D_gate/D_val/D_test`) with dedupe, hashing, filtering and alternate seeds |
+| `scripts/verify_split.py` | Assert split disjointness (IDs, normalized text, PCM MD5), near-duplicates and distribution balance |
+| [Reference fusion design](docs/reference_fusion_design.md) | Weighted conditioning design for standard and streaming decode |
+| `scripts/weighted_fusion.py` | In-process monkeypatch for weighted multi-reference conditioning (no runtime edits) |
+| `scripts/paper_infer.py` | Batch inference job runner; optional per-reference `aux_weights` |
+| `scripts/exp0_ljspeech.py` | Generate the Experiment 0 reference-conditioning job files and manifests |
+| `scripts/prepare_gptsovits.py` | Prepare a public-dataset `D_ft` split for GPT-SoVITS v2ProPlus fine-tuning |
+| `scripts/train_job.py` | Render/run SoVITS + GPT fine-tuning configs for a prepared run directory |
+| `scripts/make_exp0_figure.py` | Render the Experiment 0 summary figure from metrics JSON |
+| [Experiment 0 results](docs/06_reference_conditioning_results.md) | Full six-condition table and conclusions on public LJSpeech data |
+| [Public dataset split protocol](docs/07_public_dataset_split.md) | Rationale, leakage checks and verification checklist for the five-set split |
 | `scripts/tts_server_wrapper.py` | Local inference wrapper that disables per-length cuDNN autotuning and keeps latency stable |
 | `scripts/start_tts.sh` | Example launch helper for the local GPT-SoVITS service |
 | `scripts/exp_refs_and_sampling.py` | Multi-reference and sampling-preset comparison |
@@ -75,7 +106,9 @@ flowchart LR
 - A trusted local copy of [GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) with `api_v2.py` and `GPT_SoVITS/`.
 - For training: v2ProPlus-compatible upstream files (`configs/s2v2ProPlus.json`, `configs/s1longer-v2.yaml`), BERT, HuBERT, speaker-verification encoder, language-ID model, and S1/S2 pretrained weights.
 - For dataset preparation: NumPy, SciPy, SoundFile, pyloudnorm.
+- For figures: matplotlib.
 - For inference/evaluation scripts: Python standard library plus the upstream runtime dependencies.
+- For the full objective stack: `faster-whisper`, `speechbrain`, `onnxruntime`, `torchaudio`, `pymcd`/`pyworld`/`pysptk`; model cache paths, sources, licenses and normalization rules are documented in [docs/metrics_and_refbank.md](docs/metrics_and_refbank.md).
 - One CUDA GPU; the reference runs used a single 8 GB laptop GPU with batch size 2 and mixed precision.
 
 Compatibility was verified against GPT-SoVITS `main` commit `6d51ffc` (2026-11-12). Other revisions may need small interface or template adjustments.
@@ -121,6 +154,23 @@ python3 scripts/exp_refs_and_sampling.py --holdout "$WORK/clean/holdout.list" \
 ```
 
 Both commands accept repeated `--profile "LABEL=GPT_PATH,VITS_PATH"` arguments. If weight hot-switching fails in your upstream version, restart separate services with separate YAML files instead. See [pipeline](docs/01_pipeline.md), [troubleshooting](docs/02_pitfalls_and_fixes.md), [evaluation](docs/03_evaluation.md) and [optimization playbook](docs/04_optimization_playbook.md).
+
+## Weighted reference fusion
+
+`scripts/paper_infer.py` accepts an optional per-job `aux_weights` list aligned with `[ref_audio] + aux_ref_audio_paths` (primary first, then auxiliaries in order). Weights must be finite, non-negative, have exactly `1 + len(aux_ref_audio_paths)` entries and sum to 1 (tolerance `1e-3`). Omit the field to keep the original equal-weight mean. Fusion happens per reference after the v2Pro speaker projection and PReLU, and is applied to both `decode` and `decode_streaming` via `scripts/weighted_fusion.py`; the shared GPT-SoVITS checkout is not modified.
+
+```json
+{"id": "demo", "text": "Example sentence.", "ref_audio": "/path/ref.wav",
+ "aux_ref_audio_paths": ["/path/aux1.wav", "/path/aux2.wav"],
+ "aux_weights": [0.6, 0.3, 0.1], "out_wav": "/path/out.wav", "seed": 42, "speed": 1.0}
+```
+
+```bash
+python3 scripts/paper_infer.py /path/jobs.jsonl --results /path/results.jsonl \
+  --sovits-epoch 12 --gpt-epoch 20 --device cuda
+```
+
+Each result row records the normalized `weights` (or `null` when the default equal mean was used). (If you use a sandboxed coding agent whose shell hides `/dev/dxg`, adapt the command through your own host-side worker; the inference script itself only needs a normal CUDA-visible shell.)
 
 ## What the diagnostics found (summary)
 
