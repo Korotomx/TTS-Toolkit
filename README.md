@@ -75,6 +75,7 @@ flowchart LR
 | `scripts/eval_profiles.py` | Run paired evaluations against a local API service; supports explicit GPT+SoVITS profile pairs |
 | `scripts/audit_metrics.py` | Offline metrics: duration, silence, F0 (YIN), energy dynamics, spectral centroid |
 | [RefBank and paired metrics](docs/metrics_and_refbank.md) | Extract reference descriptors and compare generated audio with GT and references offline |
+| [Rule-Style retrieval audit](docs/route_audit.md) | On 200 held-out LJSpeech texts, two references covered all queries. Shuffling the assignments barely changed the mean reference-to-target distance (2.6934 → 2.6939). |
 | `scripts/refbank.py` | Extract interpretable quality/prosody descriptors from candidate reference WAVs |
 | `scripts/eval_metrics.py` | DSP metrics on paired manifests (duration, silence, F0, spectra, noise floor) |
 | `scripts/eval_full_metrics.py` | Full objective stack: ASR WER/CER, ECAPA speaker cosine (SECS), DNSMOS/SQUIM quality proxies, optional MCD; see [docs](docs/metrics_and_refbank.md#full-objective-stack-wercer-secs-quality-proxies-and-mcd) (model paths are configurable) |

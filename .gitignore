@@ -40,3 +40,6 @@
 !/scripts/make_exp0_figure.py
 !/tests/test_full_metrics.py
 !/tests/test_weighted_fusion.py
+!/scripts/route_audit.py
+!/tests/test_route_audit.py
+!/docs/route_audit.md
