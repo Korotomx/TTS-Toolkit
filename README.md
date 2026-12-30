@@ -29,7 +29,7 @@ Key findings (full table in [docs/06_reference_conditioning_results.md](docs/06_
 - **Equal-weight clean auxiliaries also dilute**: B2c vs B0 shifts spectral centroid by −155 Hz, spectral tilt by −0.89 dB/oct, and F0 range by −21 Hz.
 - **Weighted fusion (0.8/0.1/0.1) recovers the damage**: vs B2a, median noise floor −7.04 dB (186/200 sentences), weak-broadband 198/200 and breath 196/200 sentences lower, F0 range +20 Hz, WER back to the single-reference level.
 - **Metrics**: DSP descriptors (`refbank.py` / `eval_metrics.py`) plus ASR WER/CER, ECAPA SECS, DNSMOS (`eval_full_metrics.py`).
-- **Data splits**: five disjoint sets `D_ft / D_ref / D_gate / D_val / D_test` with deduplication, audio-hash checks and 3 alternative split seeds; see [docs/07_public_dataset_split.md](docs/07_public_dataset_split.md).
+- **Data splits** use five disjoint sets `D_ft / D_ref / D_gate / D_val / D_test` with deduplication and audio-hash checks. Seeds 42, 137 and 271 partition the same sample pool. See [split design and CSS10 results](docs/07_public_dataset_split.md).
 
 ## What this toolkit helps you measure
 
@@ -79,7 +79,7 @@ flowchart LR
 | `scripts/refbank.py` | Extract interpretable quality/prosody descriptors from candidate reference WAVs |
 | `scripts/eval_metrics.py` | DSP metrics on paired manifests (duration, silence, F0, spectra, noise floor) |
 | `scripts/eval_full_metrics.py` | Full objective stack: ASR WER/CER, ECAPA speaker cosine (SECS), DNSMOS/SQUIM quality proxies, optional MCD; see [docs](docs/metrics_and_refbank.md#full-objective-stack-wercer-secs-quality-proxies-and-mcd) (model paths are configurable) |
-| `scripts/prepare_public_dataset.py` | Build five-set single-speaker manifests (`D_ft/D_ref/D_gate/D_val/D_test`) with dedupe, hashing, filtering and alternate seeds |
+| `scripts/prepare_public_dataset.py` | Build single-speaker splits for LJSpeech, THCHS-30 or CSS10 Mandarin (`css10`, speaker label `Jing`). CSS10 uses the Chinese transcript and ignores the error-prone pinyin column. |
 | `scripts/verify_split.py` | Assert split disjointness (IDs, normalized text, PCM MD5), near-duplicates and distribution balance |
 | [Reference fusion design](docs/reference_fusion_design.md) | Weighted conditioning design for standard and streaming decode |
 | `scripts/weighted_fusion.py` | In-process monkeypatch for weighted multi-reference conditioning (no runtime edits) |
