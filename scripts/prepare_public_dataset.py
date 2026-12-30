@@ -1,27 +1,33 @@
-"""论文公开语料单说话人划分。使用 Python 标准库读取 PCM WAV。
+"""论文公开语料单说话人划分。使用 Python 标准库读取 PCM 和 float32 WAV。
 
 python scripts/prepare_public_dataset.py ljspeech --emit-list
+python scripts/prepare_public_dataset.py css10 --emit-list
 python scripts/prepare_public_dataset.py thchs30 --speaker A2
 """
 import argparse
 import hashlib
 import json
+import math
 import random
 import re
+import struct
 import unicodedata
 from statistics import quantiles
 import wave
 from collections import Counter, defaultdict
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 BASE = Path("/mnt/d/tts_paper/data")
-ROOTS = {"ljspeech": "LJSpeech-1.1", "thchs30": "data_thchs30"}
+ROOTS = {"ljspeech": "LJSpeech-1.1", "thchs30": "data_thchs30", "css10": "css10_zh/zh"}
 LICENSES = {
     "ljspeech": "[LJSpeech](https://keithito.com/LJ-Speech-Dataset/) 在美国属于公有领域。",
     "thchs30": "[THCHS-30](https://www.openslr.org/18/) 采用 Apache-2.0 许可。",
+    "css10": "[CSS10 中文版](https://www.kaggle.com/datasets/bryanpark/chinese-single-speaker-speech-dataset)"
+             " 在 Kaggle 页面标为 CC0 1.0，压缩包内无单独许可文件。上游文本来自 LibriVox，拼音标注有误。",
 }
 NAMES = ("D_ft", "D_ref", "D_gate", "D_val", "D_test")
-QUOTAS = {"ljspeech": (300, 200, 150, 80, 200), "thchs30": (100, 30, 30, 20, 58)}
+QUOTAS = {"ljspeech": (300, 200, 150, 80, 200), "thchs30": (100, 30, 30, 20, 58),
+          "css10": (300, 200, 150, 80, 200)}
 ALT = (137, 271)
 
 
@@ -40,9 +46,52 @@ def punct(text):
     return bool(re.search(r"[,.;:!?，。；：！？、…]", text))
 
 
+def _inspect_float_wav(path):
+    """CSS10 uses IEEE float32 WAV. Hash the data chunk without converting samples."""
+    with open(path, "rb") as f:
+        header = f.read(12)
+        if len(header) != 12 or header[:4] != b"RIFF" or header[8:] != b"WAVE":
+            raise wave.Error(f"无效 WAV 文件 {path}")
+        end = 8 + int.from_bytes(header[4:8], "little")
+        frame_size = None
+        while f.tell() + 8 <= end:
+            chunk = f.read(8)
+            if len(chunk) != 8:
+                break
+            tag, size = struct.unpack("<4sI", chunk)
+            next_chunk = f.tell() + size + size % 2
+            if next_chunk > end:
+                break
+            if tag == b"fmt " and size >= 16:
+                fmt = f.read(16)
+                if len(fmt) != 16:
+                    break
+                code, channels, rate, _, frame_size, bits = struct.unpack("<HHIIHH", fmt)
+                if code != 3 or bits != 32 or not channels or not rate or frame_size != 4 * channels:
+                    raise wave.Error(f"不支持的 WAV 格式 {path}")
+            elif tag == b"data" and frame_size:
+                if size % frame_size:
+                    raise ValueError(f"音频帧不完整 {path}")
+                digest = hashlib.md5()
+                remaining = size
+                while remaining:
+                    block = f.read(min(remaining, 262144))
+                    if not block:
+                        raise ValueError(f"音频截断 {path}")
+                    digest.update(block)
+                    remaining -= len(block)
+                return (size // frame_size) / rate, rate, digest.hexdigest()
+            f.seek(next_chunk)
+    raise ValueError(f"音频截断或缺少 fmt/data 块 {path}")
+
+
 def inspect_audio(path):
     digest = hashlib.md5()
-    with wave.open(str(path)) as w:
+    try:
+        reader = wave.open(str(path))
+    except wave.Error:
+        return _inspect_float_wav(path)
+    with reader as w:
         sr = w.getframerate()
         while block := w.readframes(65536):
             digest.update(block)
@@ -51,7 +100,39 @@ def inspect_audio(path):
         return w.tell() / sr, sr, digest.hexdigest()
 
 
+def css10_candidates(root):
+    root = root.resolve()
+    transcript = root / "transcript.txt"
+    with transcript.open(encoding="utf-8-sig") as lines:
+        for number, line in enumerate(lines, 1):
+            where = f"{transcript}:{number}"
+            fields = line.rstrip("\r\n").split("|")
+            if len(fields) != 4:
+                raise ValueError(f"{where} 需要 4 列（相对路径|中文文本|拼音|时长秒）")
+            relative, raw, _, seconds = fields
+            relative = relative.strip()
+            # Also reject drive-qualified and backslash traversal paths on POSIX.
+            windows_path = PureWindowsPath(relative)
+            if not relative or windows_path.anchor or ".." in windows_path.parts:
+                raise ValueError(f"{where} 需要根目录内的 WAV 相对路径，收到 {relative!r}")
+            path = root / relative
+            if not path.resolve().is_relative_to(root):
+                raise ValueError(f"{where} 路径越界 {relative!r}")
+            if path.suffix.lower() != ".wav" or not path.is_file():
+                raise ValueError(f"{where} 找不到有效 WAV 文件 {relative!r}")
+            try:
+                duration = float(seconds)
+            except ValueError:
+                duration = math.nan
+            if not math.isfinite(duration) or duration <= 0:
+                raise ValueError(f"{where} 无效时长 {seconds!r}")
+            yield path, raw, normalize(raw, chinese=True), "Jing"
+
+
 def candidates(root, dataset, speaker):
+    if dataset == "css10":
+        yield from css10_candidates(root)
+        return
     if dataset == "ljspeech":
         for line in (root / "metadata.csv").read_text(encoding="utf-8-sig").splitlines():
             uid, raw, norm = line.split("|")
@@ -161,6 +242,11 @@ def export(rows, dataset, sizes, out, seed, emit):
                        manifest_sha256=hashlib.sha256(data).hexdigest())
         (directory/"split_summary.json").write_text(json.dumps(summary, indent=2)+"\n")
     counts = ",".join(map(str, sizes.values()))
+    text_source = ("CSS10 取 transcript.txt 第二列中文原文并去空格，忽略第三列拼音，时长按 WAV 实测。"
+                   if dataset == "css10" else
+                   "LJSpeech 取 normalized，THCHS-30 取标注首行并去空格，合并 data 和 train，优先 data。")
+    extra_strata = ("" if dataset == "css10" else
+                    "LJSpeech 再按是否含逗号、句号、分号、冒号、问号、叹号、顿号或省略号分层。\n")
     readme = f"""# {dataset} 单说话人划分 v2
 
 {LICENSES[dataset]} 说话人 {speaker}。清洗后 {len(rows)} 条，抽取 {len(pool)} 条。
@@ -173,13 +259,12 @@ def export(rows, dataset, sizes, out, seed, emit):
 |D_val|{sizes['D_val']}|验证和调参|
 |D_test|{sizes['D_test']}|最终评测|
 
-LJSpeech 取 normalized，THCHS-30 取标注首行并去空格，合并 data 和 train，优先 data。
+{text_source}
 文本做 NFKC 和空白规范化，排除空串、占位符，仅保留 1.5–12 秒（含端点）。
 全局按文件名、忽略大小写的文本 SHA-256 和 WAV PCM 帧 MD5 去重。
 
 用全部合格录音的时长三分位点（{cuts[0]:.4f}、{cuts[1]:.4f} 秒，边界归左）分层。
-LJSpeech 再按是否含逗号、句号、分号、冒号、问号、叹号、顿号或省略号分层。
-按比例用最大余数法取整。固定 seed 42 抽池，主划分 seed {seed}，alt_seeds 下 137 和 271 仅重新分配同一池。
+{extra_strata}按比例用最大余数法取整。固定 seed 42 抽池，主划分 seed {seed}，alt_seeds 下 137 和 271 仅重新分配同一池。
 
 `python scripts/prepare_public_dataset.py {dataset} --seed {seed} --splits {counts}{' --speaker '+speaker if dataset=='thchs30' else ''} --emit-list`
 """
@@ -198,7 +283,7 @@ def main(argv=None):
     p.add_argument("--emit-list", action="store_true")
     args = p.parse_args(argv)
     d = args.dataset
-    if d == "ljspeech" and args.speaker:
+    if d != "thchs30" and args.speaker is not None:
         p.error("--speaker 仅适用于 THCHS-30")
     try:
         values = QUOTAS[d] if args.splits is None else list(map(int, args.splits.split(",")))
